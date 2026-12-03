@@ -160,8 +160,8 @@ input[type="checkbox"].tog { width: 26px; height: 26px; accent-color: var(--acce
   min-height: 44px; padding: 8px 14px; cursor: pointer; font-variant-numeric: tabular-nums;
 }
 .holdbtn.running { background: var(--keep); color: var(--surface); }
-.reprow { display: flex; align-items: center; gap: 10px; flex: none; }
-.reps { display: flex; gap: 6px; flex: 1; align-items: center; }
+.reprow { display: flex; align-items: center; gap: 8px 10px; flex: none; flex-wrap: wrap; }
+.reps { display: flex; gap: 6px; flex: 1 0 auto; align-items: center; }
 .reps i { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line-strong); position: relative; }
 .reps i.y { background: var(--keep); border-color: var(--keep); }
 .reps i.n { border-color: var(--miss); }
@@ -476,7 +476,7 @@ label.btn { position: relative; }
     <div class="runhead">
       <button class="iconbtn endbtn" type="button" id="run-back">End</button>
       <div class="runtitle"><b id="run-name"></b><span class="num" id="run-step-n"></span></div>
-      <div class="runmeta" id="run-meta"><b id="run-clock">0:00</b><span id="run-rate">tap to start</span></div>
+      <div class="runmeta" id="run-meta"><b id="run-clock">0:00</b><span id="run-rate">starts on first Yes</span></div>
     </div>
     <div class="stepcard" id="stepcard">
       <div class="stepbody">

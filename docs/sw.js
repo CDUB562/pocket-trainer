@@ -1,5 +1,5 @@
 // Offline cache. The build stamps a new version on every change, which clears the old cache.
-const CACHE = "pocket-trainer-6a69bcf879";
+const CACHE = "pocket-trainer-2406183bf8";
 const CORE = ["./", "./index.html", "./manifest.webmanifest", "./icon-180.png", "./icon-192.png", "./icon-512.png"];
 // Voice clips are named by their words, so they never change: kept across versions. New number = new recordings, drops the old ones.
 const VOICE = "pocket-trainer-voice-2";

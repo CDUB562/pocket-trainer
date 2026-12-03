@@ -1450,7 +1450,7 @@
     const secs = run && run.start ? Math.floor((Date.now() - run.start) / 1000) : 0;
     $("run-clock").textContent = fmt(secs);
     const rate = run && run.start && secs >= 10 ? Math.round(run.marks / (secs / 60)) : null;
-    $("run-rate").textContent = !run || !run.start ? "tap to start" : rate === null ? `${run.marks} marks` : `${rate} a minute`;
+    $("run-rate").textContent = !run || !run.start ? "starts on first Yes" : rate === null ? `${run.marks} marks` : `${rate} a minute`;
     // Under ~8 rewards a minute, beginners lose interest; past 3 minutes a block, end while the dog still wants more.
     $("run-meta").classList.toggle("slow", rate !== null && secs >= 30 && rate < 8);
     $("run-meta").classList.toggle("long", secs >= (run ? 60 * (2 + 3 * run.blocks.length) : 180));
