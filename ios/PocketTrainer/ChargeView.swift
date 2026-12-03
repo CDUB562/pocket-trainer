@@ -4,7 +4,9 @@ import UIKit
 /// Teaches the dog that Yes means food: the app plays Yes at random moments and the owner hands over one treat each time.
 struct ChargeView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.scenePhase) private var phase
     @State private var done = 0
+    @State private var confirmReset = false
     @State private var running = false
     @State private var big = "Ready"
     @State private var sub = "Have 20 small treats in hand."
@@ -19,7 +21,7 @@ struct ChargeView: View {
                     Image(systemName: "chevron.left").font(.title3.weight(.bold))
                         .frame(width: 44, height: 44)
                         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 2))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.lineStrong, lineWidth: 2))
                 }
                 .foregroundStyle(Theme.fg)
                 .accessibilityLabel("Back")
@@ -48,7 +50,7 @@ struct ChargeView: View {
             HStack {
                 Button(running ? "Pause" : done > 0 && done < reps ? "Resume" : "Start") { toggle() }
                     .buttonStyle(OutlineButtonStyle(solid: true))
-                Button("Reset") { stop(); done = 0; show("Ready", "Have 20 small treats in hand.", false) }
+                Button("Reset") { if done > 0 { confirmReset = true } else { reset() } }
                     .buttonStyle(OutlineButtonStyle())
             }
         }
@@ -57,7 +59,17 @@ struct ChargeView: View {
         .appOverlays()
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true; model.audio.ensureRunning() }
         .onDisappear { stop(); UIApplication.shared.isIdleTimerDisabled = false }
+        // A call or the lock screen pauses the round, so no Yes plays while nobody is holding a treat.
+        .onChange(of: phase) { _, p in
+            if p != .active && running { stop(); show("Paused", "\(done) of \(reps) done.", false) }
+        }
+        .confirmationDialog("Start the \(reps) treats over?", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("Reset to 0", role: .destructive) { reset() }
+            Button("Keep \(done) done", role: .cancel) {}
+        }
     }
+
+    private func reset() { stop(); done = 0; show("Ready", "Have 20 small treats in hand.", false) }
 
     private func show(_ b: String, _ s: String, _ t: Bool) { big = b; sub = s; treat = t }
 

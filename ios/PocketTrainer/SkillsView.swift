@@ -4,6 +4,9 @@ struct SkillsView: View {
     @EnvironmentObject var model: AppModel
     @State private var open: SkillRef?
     @State private var helper: Helper?
+    /// Handoffs wait for the sheet to finish closing (onDismiss), then run.
+    @State private var pendingSkill: String?
+    @State private var pendingTrain: String?
 
     var body: some View {
         ScrollView {
@@ -27,9 +30,15 @@ struct SkillsView: View {
             .padding(.bottom, 80)
         }
         .background(Theme.bg)
-        .sheet(item: $open) { ref in SkillSheet(id: ref.id).environmentObject(model) }
-        .sheet(item: $helper) { h in
-            HelperSheet(helper: h) { id in helper = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { open = SkillRef(id: id) } }.environmentObject(model)
+        .sheet(item: $open, onDismiss: {
+            if let id = pendingTrain { pendingTrain = nil; model.startSingle(id) }
+        }) { ref in
+            SkillSheet(id: ref.id) { pendingTrain = ref.id }.environmentObject(model)
+        }
+        .sheet(item: $helper, onDismiss: {
+            if let id = pendingSkill { pendingSkill = nil; open = SkillRef(id: id) }
+        }) { h in
+            HelperSheet(helper: h) { id in pendingSkill = id; helper = nil }.environmentObject(model)
         }
         .onAppear {
             #if DEBUG
@@ -97,7 +106,7 @@ struct SkillsView: View {
             HStack(spacing: 12) {
                 if ring { RingView(id: id) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text((name ?? Catalog.any(id).name).uppercased()).font(.display(22)).foregroundStyle(Theme.fg)
+                    Text((name ?? Catalog.any(id).name).uppercased()).font(.display(22)).foregroundStyle(locked ? Theme.muted : Theme.fg)
                     Text(sub).font(.footnote).foregroundStyle(Theme.muted).multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
@@ -105,7 +114,6 @@ struct SkillsView: View {
             .padding(.horizontal, 12).padding(.vertical, 10)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line))
-            .opacity(locked ? 0.62 : 1)
         }
         .buttonStyle(.plain)
     }
@@ -131,6 +139,8 @@ struct SkillSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let id: String
+    /// Asks the presenter to start training once this sheet has closed.
+    let onTrain: () -> Void
     @State private var confirmReset = false
     @State private var watching: Int?
 
@@ -138,11 +148,7 @@ struct SkillSheet: View {
         let s = Catalog.any(id), lv = model.level(id), open = model.isOpen(id), p = model.prog(id)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Eyebrow(Catalog.track(s.track)?.name ?? "")
-                    Spacer()
-                    Button("Done") { dismiss() }.buttonStyle(OutlineButtonStyle())
-                }
+                Eyebrow(Catalog.track(s.track)?.name ?? "")
                 HStack(spacing: 14) {
                     RingView(id: id, size: 64)
                     VStack(alignment: .leading, spacing: 4) {
@@ -151,8 +157,11 @@ struct SkillSheet: View {
                     }
                 }
                 Text((open ? Catalog.levels[lv] + ". " : "") + model.nextText(id)).font(.title3.weight(.bold))
+                if open && Catalog.skill(id) != nil {
+                    Text(Catalog.levelLine(lv) + ".").font(.footnote).foregroundStyle(Theme.muted)
+                }
                 if open {
-                    Button("Train this now") { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { model.startSingle(id) } }
+                    Button("Train this now") { onTrain(); dismiss() }
                         .buttonStyle(OutlineButtonStyle(solid: true))
                 }
                 Text("STEPS").font(.display(19)).foregroundStyle(Theme.muted)
@@ -197,5 +206,6 @@ struct SkillSheet: View {
         .confirmationDialog("Start \(s.name) over from step 1?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Start over", role: .destructive) { model.resetSkill(id) }
         }
+        .sheetDone()
     }
 }

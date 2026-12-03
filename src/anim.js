@@ -7,6 +7,14 @@
 // Default view: x 0..320. Templates in anim-steps.js build the keyframes; this file draws and plays them.
 
 const PTAnim = (() => {
+  // The iPhone app adds motion=reduce to anim.html when iOS Reduce Motion is on. Treat it exactly like
+  // prefers-reduced-motion, so the player here and the step list in anim-steps.js both take their still-frame path.
+  if (typeof location !== "undefined" && /[?&]motion=reduce(&|$)/.test(location.search) && typeof matchMedia === "function") {
+    const mm = matchMedia.bind(window), noop = () => {};
+    window.matchMedia = (q) => /prefers-reduced-motion:\s*reduce/.test(q)
+      ? { matches: true, media: q, onchange: null, addEventListener: noop, removeEventListener: noop, addListener: noop, removeListener: noop, dispatchEvent: () => false }
+      : mm(q);
+  }
   const D = Math.PI / 180;
   const lerp = (a, b, t) => a + (b - a) * t;
   const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);

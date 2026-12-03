@@ -21,9 +21,16 @@ enum Route: Identifiable, Equatable {
 
 @MainActor
 final class Haptics {
-    private let gen = UIImpactFeedbackGenerator(style: .rigid)
-    init() { gen.prepare() }
-    func tap() { gen.impactOccurred(); gen.prepare() }
+    private let rigid = UIImpactFeedbackGenerator(style: .rigid)
+    private let soft = UIImpactFeedbackGenerator(style: .soft)
+    private let note = UINotificationFeedbackGenerator()
+    init() { rigid.prepare(); soft.prepare(); note.prepare() }
+    /// Yes, Catch and the other sounds: a crisp tap.
+    func tap() { rigid.impactOccurred(); rigid.prepare() }
+    /// Miss: a dull tap, so it never feels like a Yes.
+    func softTap() { soft.impactOccurred(); soft.prepare() }
+    /// A round passed.
+    func success() { note.notificationOccurred(.success); note.prepare() }
 }
 
 /// The app's brain. The logic mirrors src/app.js in the web app: change both together.
@@ -31,7 +38,9 @@ final class Haptics {
 final class AppModel: ObservableObject {
     @Published var root: SavedRoot { didSet { scheduleSave() } }
     @Published var run: Run?
-    @Published var coach: Coach?
+    @Published var coach: Coach? {
+        didSet { if let c = coach { UIAccessibility.post(notification: .announcement, argument: c.text) } }
+    }
     @Published var holdEnd: Date?
     @Published var route: Route?
     @Published var showGuide = false
@@ -541,8 +550,8 @@ final class AppModel: ObservableObject {
 
     // MARK: Feedback, toast, recall
 
-    func feedback() {
-        if root.settings.haptic { haptics.tap() }
+    func feedback(soft: Bool = false) {
+        if root.settings.haptic { if soft { haptics.softTap() } else { haptics.tap() } }
         if root.settings.flash { flashTick += 1 }
     }
     func recall() {
@@ -552,6 +561,7 @@ final class AppModel: ObservableObject {
     }
     func toast(_ text: String) {
         toastText = text
+        UIAccessibility.post(notification: .announcement, argument: text)
         toastTask?.cancel()
         toastTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 2_800_000_000)

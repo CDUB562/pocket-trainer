@@ -26,11 +26,12 @@ VERSION=$(cat index.html pwa/sw.js pwa/manifest.webmanifest | sha1sum | cut -c1-
 {
   printf '<!doctype html><html lang="en"><head><meta charset="utf-8">'
   printf '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-  printf '<meta name="theme-color" content="#111613">'
+  printf '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111613"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#eef0ea">'
   printf '<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">'
   printf '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">'
   printf '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Trainer">'
-  printf '<style>:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}</style></head><body>'
+  # No bottom inset on :root: the tab bar, the FAB, sheets and the training screen each clear the home indicator themselves.
+  printf '<style>:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px)}body{margin:0}</style></head><body>'
   cat index.html
   printf '<script>if("serviceWorker" in navigator)addEventListener("load",function(){navigator.serviceWorker.register("sw.js")});</script>'
   printf '</body></html>\n'

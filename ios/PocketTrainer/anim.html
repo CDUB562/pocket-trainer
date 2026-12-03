@@ -5,8 +5,10 @@
   --surface: #ffffff;
   --fg: #17201b;
   --muted: #59645d;
-  --line: #d3d8cf;
-  --accent: #e0561a;      /* training-dummy orange: the Yes marker */
+  --line: #d3d8cf;        /* dividers and card edges */
+  --line-strong: #7d867a; /* edges of things you tap: 3.3:1 on --bg, 3.8:1 on --surface */
+  --accent: #b8430f;      /* training-dummy orange: the Yes marker. White on it is 5.5:1 */
+  --tabbar: 49px;         /* tab bar height above the home indicator */
   --accent-ink: #ffffff;
   --catch: #2463b8;
   --keep: #3f6b52;
@@ -19,7 +21,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #111613; --surface: #1b221e; --fg: #eef2ec; --muted: #9aa69e; --line: #2c3530;
+    --bg: #111613; --surface: #1b221e; --fg: #eef2ec; --muted: #9aa69e; --line: #2c3530; --line-strong: #727d76;
     --accent: #f06a2c; --accent-ink: #120a05; --catch: #5b95e6; --keep: #6fa784; --free: #eef2ec; --warn: #e3a147; --miss: #ec7a70;
     color-scheme: dark;
   }
@@ -30,7 +32,7 @@ html, body { margin: 0; background: transparent; color: var(--fg); font-family: 
 /* Step animations */
 .anim-cv { display: block; width: 100%; aspect-ratio: 16 / 10; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
 .anim-bar { display: flex; gap: 8px; margin-top: 8px; }
-.anim-bar button { flex: 1; min-height: 44px; border: 2px solid var(--line); border-radius: 10px; background: transparent; color: var(--fg); font: 700 1rem var(--font-body); }
+.anim-bar button { flex: 1; min-height: 44px; border: 2px solid var(--line-strong); border-radius: 10px; background: transparent; color: var(--fg); font: 700 1rem var(--font-body); }
 .anim-bar button.on { border-color: var(--fg); background: var(--fg); color: var(--bg); }
 .anim-bar .listen { border-color: var(--fg); }
 .anim-steps { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
@@ -941,6 +943,14 @@ const PTVoice = (() => {
 // Default view: x 0..320. Templates in anim-steps.js build the keyframes; this file draws and plays them.
 
 const PTAnim = (() => {
+  // The iPhone app adds motion=reduce to anim.html when iOS Reduce Motion is on. Treat it exactly like
+  // prefers-reduced-motion, so the player here and the step list in anim-steps.js both take their still-frame path.
+  if (typeof location !== "undefined" && /[?&]motion=reduce(&|$)/.test(location.search) && typeof matchMedia === "function") {
+    const mm = matchMedia.bind(window), noop = () => {};
+    window.matchMedia = (q) => /prefers-reduced-motion:\s*reduce/.test(q)
+      ? { matches: true, media: q, onchange: null, addEventListener: noop, removeEventListener: noop, addListener: noop, removeListener: noop, dispatchEvent: () => false }
+      : mm(q);
+  }
   const D = Math.PI / 180;
   const lerp = (a, b, t) => a + (b - a) * t;
   const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);

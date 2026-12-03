@@ -13,7 +13,11 @@
   const addDays = (day, n) => { const d = new Date(day + "T12:00:00"); d.setDate(d.getDate() + n); return iso(d); };
   const daysBetween = (a, b) => Math.round((Date.parse(b + "T12:00:00") - Date.parse(a + "T12:00:00")) / 864e5);
   // Marks fire on touch-down, not on release: release adds 100+ ms.
-  const onDown = (node, fn) => node.addEventListener("pointerdown", (e) => { if (e.button > 0) return; e.preventDefault(); fn(e); });
+  // A second finger (or a palm) is not a mark: only the primary pointer counts.
+  const onDown = (node, fn) => node.addEventListener("pointerdown", (e) => { if (e.button > 0 || !e.isPrimary) return; e.preventDefault(); fn(e); });
+  // Marker buttons also drop a second touch within 150 ms: a bounce or ghost touch, not a new rep.
+  let lastMarkDown = -1e9;
+  const onMark = (node, fn) => onDown(node, (e) => { const t = performance.now(); if (t - lastMarkDown < 150) return; lastMarkDown = t; fn(e); });
   const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
   const settings = Object.assign({ volume: 0.8, haptic: true, flash: false, budget: 60, custom: null }, store.get("settings", {}));
@@ -508,7 +512,7 @@
   function show(name) {
     const full = name === "run" || name === "charge";
     if (!full) { lastTab = name; store.set("tab", name); }
-    tabs.forEach((t) => t.setAttribute("aria-selected", t.dataset.tab === name));
+    tabs.forEach((t) => (t.dataset.tab === name ? t.setAttribute("aria-current", "page") : t.removeAttribute("aria-current")));
     document.querySelectorAll(".screen").forEach((s) => (s.hidden = s.id !== "s-" + name));
     $("tabs").hidden = full;
     $("fab").hidden = full; // the training screen has its own Recall chip
@@ -806,7 +810,7 @@
     const charged = st.charged;
     $("go-charge").classList.toggle("todo", !charged);
     $("charge-tile-title").textContent = charged ? "Yes is charged" : "Charge Yes";
-    $("charge-tile-sub").textContent = charged ? "Done. Repeat a round any time Yes seems to lose its meaning." : "Do this first: 2 minutes so your dog learns Yes means food.";
+    $("charge-tile-sub").textContent = charged ? "Done. Repeat a round any time Yes seems to lose its meaning." : "Teach: Yes = treat. Do this first, 2 minutes.";
   }
   function skillRow(id) {
     const s = getSkill(id), open = isOpen(id), lv = level(id);
@@ -1074,6 +1078,7 @@
     blocks.forEach((b) => { b.reps = []; b.before = b.id === "free" ? 0 : level(b.id); });
     store.set("running", true);
     show("run");
+    lockScreen(); // keep the screen on from the start, not only after the first mark
     enterBlock();
     renderClock();
   }
@@ -1152,15 +1157,18 @@
     const b = block(), size = roundSize(getSkill(b.id)), r = (b.kind === "learn" ? prog(b.id).reps : b.reps).slice(-size), box = $("reps");
     box.replaceChildren();
     for (let i = 0; i < size; i++) { const d = el("i"); if (i < r.length) d.className = r[i] ? "y" : "n"; box.append(d); }
+    box.setAttribute("aria-label", r.length ? `${r.filter(Boolean).length} of ${r.length} right` : "No tries yet");
   }
   function setStep(n) {
     const b = block(), s = getSkill(b.id), p = prog(b.id);
+    snapshot(); // Easier/Harder clears the round's tries: Undo brings them back
     p.step = Math.max(0, Math.min(s.steps.length - 1, n)); p.reps = [];
     saveSt(); renderBlock(); stepHowto(b.id);
   }
   $("step-prev").addEventListener("click", () => setStep(prog(block().id).step - 1));
   $("step-next").addEventListener("click", () => setStep(prog(block().id).step + 1));
-  $("block-skip").addEventListener("click", () => nextBlock());
+  // Entering a block clears Undo, so the snapshot taken before the skip is put back after it.
+  $("block-skip").addEventListener("click", () => { snapshot(); const snap = undoSnap; nextBlock(); if (run) { undoSnap = snap; $("undo").hidden = false; } });
 
   function coach(text, actions) {
     $("coach-text").textContent = text;
@@ -1171,8 +1179,11 @@
       row.append(b);
     });
     $("stepcard").classList.add("coaching");
+    coachOkOnly = actions.length === 1 && actions[0][0] === "OK";
   }
-  const coachOff = () => $("stepcard").classList.remove("coaching");
+  // A message with only OK is a heads-up: the next mark clears it so the instruction shows again.
+  let coachOkOnly = false;
+  const coachOff = () => { coachOkOnly = false; $("stepcard").classList.remove("coaching"); };
 
   // Every 5 tries: 4-5 right = harder, 3 = stay, 0-2 = easier. Applied automatically; Easier/Harder can override.
   // Rounds: 5 tries for marker skills (4-5 right = harder, 3 = stay, 0-2 = easier);
@@ -1259,14 +1270,17 @@
     run.start = Date.now(); ticker = setInterval(renderClock, 500); lockScreen();
     $("pad-sub").textContent = "Tap, then treat.";
   }
-  const snapshot = () => { undoSnap = { st: JSON.stringify(st), run: JSON.stringify({ ...run }), rec: rec.marks.length }; $("undo").hidden = false; };
+  // recN: how many video marks to keep on Undo (the count before this mark was logged).
+  const snapshot = (recN = rec.marks.length) => { undoSnap = { st: JSON.stringify(st), run: JSON.stringify({ ...run }), rec: recN }; $("undo").hidden = false; };
   function outcome(i, e, node) {
     if (!run) return;
     const b = block(), s = getSkill(b.id);
     if (b.kind === "sound" || b.kind === "break") return;
+    if (coachOkOnly) coachOff();
     feedback(node);
+    const recN = rec.marks.length;
     if (rec.recorder && rec.recorder.state === "recording") rec.marks.push({ t: ((e && e.timeStamp > 0 ? e.timeStamp : performance.now()) - rec.startAt) / 1000, kind: i === 0 ? "yes" : "miss" });
-    snapshot(); startClock();
+    snapshot(recN); startClock();
     if (i === 0) { run.marks++; treatsToday().used++; }
     (b.yds ||= []).push(gps.yd);
     if (s.startle && i === 2) { startleStop(b, s); saveLive(); renderClock(); return; }
@@ -1282,7 +1296,7 @@
     saveSt(); renderBlock();
     endBlockCoach(`Worried: stop gun work for today. It restarts at step ${p.step + 1} (${s.steps[p.step].t}) after a few calm days back on the gunshot sound ladder. Never fire closer to a nervous dog.`);
   }
-  document.querySelectorAll(".obtn").forEach((btn) => onDown(btn, (e) => outcome(+btn.dataset.o, e, btn)));
+  document.querySelectorAll(".obtn").forEach((btn) => onMark(btn, (e) => outcome(+btn.dataset.o, e, btn)));
 
   function renderSoundBlock(b) {
     const sid = b.id.slice(4), sd = sound(sid), k = Math.min(soundCap(), sd.level + 1);
@@ -1405,11 +1419,13 @@
 
   function mark(name, e, node) {
     if (!run) return;
+    if (coachOkOnly) coachOff();
     if (name !== "miss") play(name);
     feedback(node);
+    const recN = rec.marks.length;
     if (rec.recorder && rec.recorder.state === "recording") rec.marks.push({ t: ((e && e.timeStamp > 0 ? e.timeStamp : performance.now()) - rec.startAt) / 1000, kind: name });
     // One step of undo: a mis-tap is the most common error outdoors.
-    snapshot(); startClock();
+    snapshot(recN); startClock();
     run.counts[name] = (run.counts[name] || 0) + 1;
     if (name === "miss") { cancelHold(); logRep(false); }
     else if (name === "yes" || name === "catch") { cancelHold(); run.marks++; treatsToday().used++; logRep(true); }
@@ -1422,7 +1438,7 @@
     const i = run.i;
     st = JSON.parse(undoSnap.st);
     const r = JSON.parse(undoSnap.run); Object.assign(run, r);
-    rec.marks.length = Math.min(rec.marks.length, undoSnap.rec - 1 < 0 ? 0 : undoSnap.rec - 1);
+    rec.marks.length = Math.min(rec.marks.length, undoSnap.rec);
     undoSnap = null; $("undo").hidden = true;
     saveSt(); coachOff();
     if (run.i !== i) enterBlock(); else renderBlock();
@@ -1465,7 +1481,7 @@
   }
   function closeRun() {
     if (!run) return;
-    cancelHold(); coachOff(); clearInterval(brkTimer); stopGps();
+    cancelHold(); coachOff(); clearInterval(brkTimer); stopGps(); disarmEnd();
     const recorded = !!rec.recorder || rec.fresh;
     if (rec.recorder) stopRecording(true);
     rec.fresh = false;
@@ -1485,7 +1501,15 @@
     } else { st.live = null; saveSt(); }
     show(lastTab);
   }
-  $("run-back").addEventListener("click", () => closeRun());
+  // End files the session, so once anything is logged it takes a second tap within 2 s.
+  let endArm = 0;
+  const disarmEnd = () => { clearTimeout(endArm); endArm = 0; $("run-back").textContent = "End"; };
+  $("run-back").addEventListener("click", () => {
+    if (run && !endArm && (run.marks > 0 || run.blocks.some((b) => b.reps.length))) {
+      $("run-back").textContent = "Tap again to end"; endArm = setTimeout(disarmEnd, 2000); return;
+    }
+    disarmEnd(); closeRun();
+  });
 
   function showSummary(r, secs, worked) {
     $("sum-time").textContent = fmt(secs);
@@ -1526,18 +1550,47 @@
     }
   }
 
-  onDown($("pad"), (e) => mark("yes", e, $("pad")));
-  document.querySelectorAll(".mk").forEach((b) => onDown(b, (e) => mark(b.dataset.sound, e, b)));
+  onMark($("pad"), (e) => mark("yes", e, $("pad")));
+  document.querySelectorAll(".mk").forEach((b) => onMark(b, (e) => mark(b.dataset.sound, e, b)));
 
   // ---------- Recall: one press from anywhere ----------
   function recall(node) {
     play("recall"); feedback(node);
     toast("Recall played. Jackpot when they arrive!");
   }
-  onDown($("fab"), () => recall($("fab")));
-  onDown($("run-recall"), () => recall(null));
+  // On click, not touch-down: a scroll that starts on the button, or a near-miss on Undo, must not blow the whistle.
+  $("fab").addEventListener("click", () => recall($("fab")));
+  $("run-recall").addEventListener("click", () => recall(null));
 
   // ---------- Sheets ----------
+  // Every sheet is a modal dialog. One watcher handles all of them, however they open or close:
+  // the app behind goes inert, focus moves to the sheet's close button, Escape closes it, and focus goes back to the opener.
+  const sheets = [...document.querySelectorAll(".sheet")], sheetStack = [], openers = new Map();
+  const sheetOpen = () => sheets.some((x) => !x.hidden);
+  sheets.forEach((x) => x.setAttribute("aria-modal", "true"));
+  function syncSheets() {
+    for (const x of sheets) {
+      const at = sheetStack.indexOf(x);
+      if (!x.hidden && at < 0) {
+        openers.set(x, document.activeElement); sheetStack.push(x);
+        const first = x.querySelector("[data-close]") || x.querySelector("button, [href], input, select, textarea, summary, [tabindex]:not([tabindex='-1'])");
+        if (first) first.focus({ preventScroll: true });
+      } else if (x.hidden && at >= 0) {
+        sheetStack.splice(at, 1);
+        const back = openers.get(x); openers.delete(x);
+        $("fab").inert = document.querySelector(".app").inert = sheetOpen();
+        if (!sheetStack.length && back && back.isConnected && back.offsetParent) back.focus({ preventScroll: true });
+      }
+    }
+    $("fab").inert = document.querySelector(".app").inert = sheetOpen();
+  }
+  const sheetWatch = new MutationObserver(syncSheets);
+  sheets.forEach((x) => sheetWatch.observe(x, { attributes: true, attributeFilter: ["hidden"] }));
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !sheetStack.length) return;
+    const close = sheetStack.at(-1).querySelector("[data-close]");
+    if (close) { e.preventDefault(); close.click(); }
+  });
   const guide = $("guide"), howto = $("howto");
   const openGuide = () => { guide.hidden = false; guide.scrollTop = 0; store.set("guideSeen", true); };
   $("open-guide").addEventListener("click", openGuide);
@@ -1546,10 +1599,6 @@
   function openHowto() { howto.hidden = false; howto.scrollTop = 0; if (howtoAnim) PTSteps.player($("howto-anim"), howtoAnim[0], howtoAnim[1], dog && dog.name, { auto: PTSteps.autoListen() }); }
   $("open-howto").addEventListener("click", openHowto);
   for (const id of ["close-howto", "close-howto-2"]) $(id).addEventListener("click", () => { howto.hidden = true; PTVoice.stop(); });
-  $("skill-reset").addEventListener("click", () => {
-    const b = block(); if (!b || !resetSkill(b.id)) return;
-    howto.hidden = true; b.kind = "learn"; b.reps = []; enterBlock();
-  });
 
   // ---------- Recording and review ----------
   // Hold the phone at your chest: the screen faces you, the back camera faces the dog.
@@ -1684,10 +1733,17 @@
     [...dots.children].forEach((d, i) => d.classList.toggle("on", i < charge.done));
     $("charge-go").textContent = charge.running ? "Pause" : charge.done ? "Resume" : "Start";
   }
+  // Keep the screen on while charging; the lock is let go whenever charging stops.
+  let chargeLock = null;
+  function chargeLockOn() {
+    if (!charge.running || chargeLock) return;
+    try { navigator.wakeLock?.request("screen").then((l) => { if (charge.running && !chargeLock) { chargeLock = l; l.addEventListener?.("release", () => { if (chargeLock === l) chargeLock = null; }); } else l.release(); }).catch(() => {}); } catch {}
+  }
+  function chargeLockOff() { try { chargeLock && chargeLock.release(); } catch {} chargeLock = null; }
   function chargeStep() {
     if (!charge.running) return;
     if (charge.done >= REPS) {
-      charge.running = false; st.charged = true;
+      charge.running = false; chargeLockOff(); st.charged = true;
       if (!st.days.includes(today())) st.days.push(today());
       st.plan = null; saveSt();
       renderCharge("Charged", "Do one more round tomorrow. Your first skills are on Today now.", false);
@@ -1704,13 +1760,13 @@
   }
   $("charge-go").addEventListener("click", () => {
     initAudio();
-    if (charge.running) { charge.running = false; clearTimeout(charge.timer); renderCharge("Paused", `${charge.done} of ${REPS} done.`, false); return; }
+    if (charge.running) { charge.running = false; clearTimeout(charge.timer); chargeLockOff(); renderCharge("Paused", `${charge.done} of ${REPS} done.`, false); return; }
     if (charge.done >= REPS) charge.done = 0;
     charge.running = true; chargeStep();
-    try { navigator.wakeLock && navigator.wakeLock.request("screen").catch(() => {}); } catch {}
+    chargeLockOn();
   });
-  $("charge-reset").addEventListener("click", () => { charge.running = false; clearTimeout(charge.timer); charge.done = 0; renderCharge("Ready", "Have 20 small treats in hand.", false); });
-  $("charge-back").addEventListener("click", () => { charge.running = false; clearTimeout(charge.timer); show(lastTab); });
+  $("charge-reset").addEventListener("click", () => { charge.running = false; clearTimeout(charge.timer); chargeLockOff(); charge.done = 0; renderCharge("Ready", "Have 20 small treats in hand.", false); });
+  $("charge-back").addEventListener("click", () => { charge.running = false; clearTimeout(charge.timer); chargeLockOff(); show(lastTab); });
 
   // ---------- Settings ----------
   document.querySelectorAll("[data-try]").forEach((b) => b.addEventListener("click", () => play(b.dataset.try)));
@@ -1819,20 +1875,26 @@
   // ---------- Keys (keyboards and Bluetooth remotes) ----------
   document.addEventListener("keydown", (e) => {
     if (e.target.matches("input") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (sheetOpen()) return; // keys belong to the open sheet (and its buttons) while one is up
     // A focused button would also "click" on Space/Enter; drop focus so one key press is one mark.
     if (e.target.matches("button")) e.target.blur();
     if (e.repeat) return;
     if (e.key === "r") { e.preventDefault(); recall(null); return; }
     if (e.key === "u" && run) { e.preventDefault(); undo(); return; }
-    if ($("s-run").hidden || !guide.hidden || !howto.hidden || !$("review").hidden) return;
+    if ($("s-run").hidden) return;
     const map = { " ": "yes", Enter: "yes", c: "catch", k: "keep", f: "free", m: "miss" };
     const s = map[e.key]; if (!s) return;
     e.preventDefault();
     mark(s, e, s === "yes" ? $("pad") : document.querySelector(`.mk[data-sound="${s}"]`));
   });
 
-  $("unlock-btn").addEventListener("click", () => {
-    initAudio(); ctx.resume().catch(() => {}); $("unlock").hidden = true; persist();
+  // Phones only allow sound after a tap. Any tap on the overlay dismisses it, not just the button,
+  // and the first touch anywhere unlocks audio too (pointerup is the touch event iOS counts as a tap).
+  const unlockAudio = () => { initAudio(); ctx.resume().catch(() => {}); };
+  for (const t of ["pointerdown", "pointerup"]) document.addEventListener(t, unlockAudio, { once: true, capture: true });
+  $("unlock").addEventListener("click", () => {
+    if ($("unlock").hidden) return;
+    unlockAudio(); $("unlock").hidden = true; persist();
     if (!dog) openOnboarding(null);
     else if (!store.get("guideSeen", false)) openGuide();
   });
@@ -1843,7 +1905,7 @@
       return;
     }
     if (ctx && ctx.state !== "running") ctx.resume().catch(() => {});
-    lockScreen();
+    lockScreen(); chargeLockOn();
     if (!run && $("s-today") && !$("s-today").hidden) renderToday();
   });
   // A bug should never leave the app silently stuck: say how to recover.
@@ -1852,5 +1914,5 @@
   if (st) recoverLive();
   store.del("running");
   renderVol(); renderCharge("Ready", "Have 20 small treats in hand.", false);
-  show(["today", "skills", "setup"].includes(store.get("tab", "today")) ? store.get("tab", "today") : "today");
+  show("today"); // always open on Today, whatever tab was last open
 })();

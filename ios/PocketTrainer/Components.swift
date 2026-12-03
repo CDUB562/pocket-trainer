@@ -39,10 +39,10 @@ struct Chip: View {
     var body: some View {
         Button(action: action) {
             Text(label).font(.body.weight(.bold))
-                .padding(.horizontal, 14).frame(minHeight: 40)
+                .padding(.horizontal, 14).frame(minHeight: 44)
                 .foregroundStyle(on ? Theme.accentInk : Theme.fg)
                 .background(on ? Theme.accent : Theme.surface, in: Capsule())
-                .overlay(Capsule().stroke(on ? Theme.accent : Theme.line, lineWidth: 2))
+                .overlay(Capsule().stroke(on ? Theme.accent : Theme.lineStrong, lineWidth: 2))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -76,6 +76,48 @@ struct FlowLayout: Layout {
             v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
             x += s.width + spacing; rowH = max(rowH, s.height)
         }
+    }
+}
+
+/// A text link with a full 44 pt touch target. Font and color come from the caller.
+struct LinkButton: View {
+    let title: String
+    let action: () -> Void
+    init(_ title: String, action: @escaping () -> Void) { self.title = title; self.action = action }
+    var body: some View {
+        Button(action: action) {
+            Text(title).padding(.vertical, 4).frame(minHeight: 44).contentShape(Rectangle())
+        }
+    }
+}
+
+/// Sheet chrome: a navigation bar with Done where iOS puts it.
+struct SheetDone: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    func body(content: Content) -> some View {
+        NavigationStack {
+            content
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }.fontWeight(.bold)
+                    }
+                }
+        }
+    }
+}
+
+extension View {
+    func sheetDone() -> some View { modifier(SheetDone()) }
+}
+
+extension Catalog {
+    /// One plain line per mastery level, shown next to the level name.
+    static let levelGloss = ["working through the steps", "does it on cue in an easy place", "holds up to time, distance and distractions",
+                             "works in different places on different days", "kept fresh with spaced reviews"]
+    static func levelLine(_ lv: Int) -> String {
+        let i = min(max(0, lv), levelGloss.count - 1)
+        return levels[min(i, levels.count - 1)] + ": " + levelGloss[i]
     }
 }
 

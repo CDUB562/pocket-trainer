@@ -70,7 +70,7 @@ struct HelperSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HStack { Eyebrow("Behavior helper"); Spacer(); Button("Done") { dismiss() }.buttonStyle(OutlineButtonStyle()) }
+                Eyebrow("Behavior helper")
                 Text(helper.name.uppercased()).font(.display(28))
                 Text(helper.goal).font(.subheadline).foregroundStyle(Theme.muted)
                 if state.stopped != nil { paused } else { plan }
@@ -79,6 +79,7 @@ struct HelperSheet: View {
         }
         .background(Theme.bg)
         .appOverlays()
+        .sheetDone()
     }
 
     private var paused: some View {

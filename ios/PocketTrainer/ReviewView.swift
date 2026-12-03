@@ -9,11 +9,14 @@ final class ReviewPlayer: ObservableObject {
     @Published var time: Double = 0
     @Published var duration: Double = 1
     @Published var playing = false
+    /// The file is missing or can't be played.
+    @Published var unavailable = false
     private var observer: Any?
 
     init(url: URL) {
         player = AVPlayer(url: url)
         player.isMuted = true
+        unavailable = player.currentItem == nil || !FileManager.default.fileExists(atPath: url.path)
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 60), queue: .main) { [weak self] t in
             Task { @MainActor in
                 self?.time = t.seconds
@@ -21,7 +24,7 @@ final class ReviewPlayer: ObservableObject {
             }
         }
         Task {
-            if let d = try? await AVURLAsset(url: url).load(.duration), d.seconds.isFinite, d.seconds > 0 { duration = d.seconds }
+            if let d = try? await AVURLAsset(url: url).load(.duration), d.seconds.isFinite, d.seconds > 0 { duration = d.seconds } else { unavailable = true }
         }
     }
 
@@ -84,13 +87,17 @@ struct ReviewView: View {
                     ShareLink(item: Recorder.videoURL(name)) { Image(systemName: "square.and.arrow.up") }
                         .buttonStyle(OutlineButtonStyle())
                         .accessibilityLabel("Save or share the video")
-                    Button("Done") { dismiss() }.buttonStyle(OutlineButtonStyle())
                 }
                 ZStack(alignment: .topLeading) {
                     PlayerLayerView(player: rp.player)
                         .aspectRatio(9 / 16, contentMode: .fit)
                         .frame(maxWidth: .infinity, maxHeight: 420)
                         .background(Color.black)
+                        .overlay {
+                            if rp.unavailable {
+                                Text("Video unavailable").font(.headline).foregroundStyle(.white)
+                            }
+                        }
                     if let near = marks.first(where: { abs($0.t - rp.time) < 0.07 }) {
                         Text(near.kind == "miss" ? "MISS" : "YES")
                             .font(.display(22)).foregroundStyle(Theme.accentInk)
@@ -126,6 +133,7 @@ struct ReviewView: View {
         }
         .background(Theme.bg)
         .onDisappear { rp.stopObserving() }
+        .sheetDone()
     }
 
     private var timeline: some View {
@@ -143,10 +151,21 @@ struct ReviewView: View {
                     .offset(x: min(w, w * rp.time / rp.duration) - 1)
             }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { g in rp.seek(g.location.x / w * rp.duration) })
+            // A tap seeks; a drag needs 4 pt of travel, so a vertical swipe still scrolls the page.
+            .onTapGesture { p in rp.seek(p.x / w * rp.duration) }
+            .gesture(DragGesture(minimumDistance: 4).onChanged { g in rp.seek(g.location.x / w * rp.duration) })
         }
         .frame(height: 40)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Timeline with your marks")
+        .accessibilityValue(index >= 0 ? "Mark \(index + 1) of \(marks.count)" : "\(marks.count) marks")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: go(index + 1)
+            case .decrement: go(index < 0 ? 0 : index - 1)
+            @unknown default: break
+            }
+        }
     }
 
     private func go(_ i: Int) {

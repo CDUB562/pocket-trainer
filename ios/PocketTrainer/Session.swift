@@ -134,7 +134,7 @@ extension AppModel {
         case .free: audio.play(.free)
         case .miss: break
         }
-        feedback()
+        feedback(soft: kind == .miss)
         snapshot(); startClock()
         recorder.addMark(kind.rawValue, at: uptime)
         switch kind {
@@ -149,7 +149,7 @@ extension AppModel {
     func outcome(_ i: Int, at uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard let b = block, b.kind != "sound", b.kind != "break" else { return }
         let s = Catalog.any(b.id)
-        feedback()
+        feedback(soft: i != 0)
         snapshot(); startClock()
         recorder.addMark(i == 0 ? "yes" : "miss", at: uptime)
         if i == 0 { run?.marks += 1; useTreat() }
@@ -185,6 +185,7 @@ extension AppModel {
         }
         guard r.count % size == 0 else { return }
         let hits = r.suffix(size).filter { $0 }.count
+        if root.settings.haptic && (size == 3 ? hits >= 2 : hits >= 4) { haptics.success() }
         let msg = roundResult(s, hits: hits, size: size)
         if r.count < (block?.target ?? 0) { coach = Coach(text: msg, actions: [dismiss("OK")]); return }
         endBlockCoach(msg, more: { [weak self] in self?.updateBlock { $0.target += size } })

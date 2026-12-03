@@ -18,7 +18,7 @@ struct TodayView: View {
                     if dog.legacy || dog.birth == nil {
                         Card {
                             Text("Finish \(dog.name.isEmpty ? "your dog" : dog.name)'s profile").font(.headline)
-                            Text("Six quick answers (about a minute) so the plan fits their age, breed and goals.").font(.subheadline).foregroundStyle(Theme.muted)
+                            Text("Seven quick answers (about a minute) so the plan fits their age, breed and goals.").font(.subheadline).foregroundStyle(Theme.muted)
                             Button("Set up") { model.showOnboarding = dog }.buttonStyle(OutlineButtonStyle(solid: true))
                         }
                     }
@@ -41,7 +41,7 @@ struct TodayView: View {
                 } else {
                     Card {
                         Text("Set up your dog").font(.headline)
-                        Text("Six quick answers so the plan fits their age, breed and goals.").font(.subheadline).foregroundStyle(Theme.muted)
+                        Text("Seven quick answers so the plan fits their age, breed and goals.").font(.subheadline).foregroundStyle(Theme.muted)
                         Button("Set up") { model.showOnboarding = Dog() }.buttonStyle(OutlineButtonStyle(solid: true))
                     }
                 }
@@ -92,31 +92,31 @@ struct TodayView: View {
                 let mins = model.planMinutes(p)
                 Text((p.field ? "Field day · about \(mins) minutes with breaks" : p.rest ? "Rest day · optional review · about \(mins) min"
                       : p.offDay ? "Not a planned day · optional · about \(mins) min" : "Next session · about \(mins) minutes").uppercased())
-                    .font(.caption.weight(.bold)).tracking(1.2).opacity(0.85)
+                    .font(.caption.weight(.bold)).tracking(1.2)
                 ForEach(Array(p.blocks.enumerated()), id: \.offset) { _, b in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text((b.kind == "charge" ? "First" : AppModel.roleNames[b.role] ?? "Skill").uppercased())
-                            .font(.caption2.weight(.bold)).tracking(1).opacity(0.8).frame(width: 64, alignment: .leading)
+                            .font(.caption2.weight(.bold)).tracking(1).fixedSize().frame(minWidth: 64, alignment: .leading)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(Catalog.any(b.id).name.uppercased()).font(.display(22))
-                            Text(model.blockLine(b)).font(.subheadline).opacity(0.9)
+                            Text(model.blockLine(b)).font(.subheadline)
                         }
                     }
                 }
                 let gear = model.planGear(p)
-                if !gear.isEmpty { Text("Bring: " + gear.joined(separator: ", ") + ".").font(.footnote).opacity(0.9) }
+                if !gear.isEmpty { Text("Bring: " + gear.joined(separator: ", ") + ".").font(.footnote) }
                 Button { model.startPlan() } label: {
                     Text("START").font(.display(24)).tracking(1).frame(maxWidth: .infinity).padding(12)
                         .foregroundStyle(Theme.accent).background(Theme.accentInk, in: RoundedRectangle(cornerRadius: 12))
                 }
                 .buttonStyle(.plain)
                 if p.blocks.first?.kind != "charge" {
-                    HStack(spacing: 18) {
-                        Button("Shorter") { model.refreshPlan(force: true, short: true) }
-                        Button("Something different") { model.refreshPlan(force: true, avoid: p.blocks.map(\.id)) }
+                    Flow(spacing: 18) {
+                        LinkButton("Shorter") { model.refreshPlan(force: true, short: true) }
+                        LinkButton("Something different") { model.refreshPlan(force: true, avoid: p.blocks.map(\.id)) }
                         // Out at the field or water on another day: offer the longer field session anyway.
                         if !p.field && model.fieldGoal && ["field", "water", "park"].contains(model.st.place) {
-                            Button("Field session") { model.refreshPlan(force: true, field: true) }
+                            LinkButton("Field session") { model.refreshPlan(force: true, field: true) }
                         }
                     }
                     .font(.subheadline.weight(.bold)).underline()
@@ -171,7 +171,7 @@ struct TodayView: View {
         }
         if model.pottyOn {
             Card {
-                HStack { Text("Potty plan").font(.headline); Spacer(); Button("Turn off") { model.st.potty.on = false }.font(.subheadline.weight(.bold)).foregroundStyle(Theme.toss) }
+                HStack { Text("Potty plan").font(.headline); Spacer(); LinkButton("Turn off") { model.st.potty.on = false }.font(.subheadline.weight(.bold)).foregroundStyle(Theme.toss) }
                 Text(model.pottyText).font(.subheadline)
                 HStack {
                     Button("Went outside") { model.potty(true) }.buttonStyle(OutlineButtonStyle(solid: true))
@@ -184,17 +184,23 @@ struct TodayView: View {
     private var week: some View {
         let cal = Calendar.current, dow = (cal.component(.weekday, from: Date()) + 5) % 7 // Monday first
         let monday = model.addDays(model.today, -dow), names = ["M", "T", "W", "T", "F", "S", "S"]
+        let fullNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
         let days = (0..<7).map { model.addDays(monday, $0) }
         let done = days.filter { model.st.days.contains($0) }.count
         return HStack(spacing: 6) {
             ForEach(0..<7, id: \.self) { i in
                 let day = days[i], planned = model.dog?.days.contains((i + 1) % 7) ?? false, did = model.st.days.contains(day)
-                Text(names[i]).font(.caption2.weight(.bold))
-                    .frame(maxWidth: .infinity, minHeight: 28)
-                    .foregroundStyle(did ? Theme.surface : Theme.muted)
-                    .background(did ? Theme.keep : .clear, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(did ? Theme.keep : Theme.line, style: StrokeStyle(lineWidth: 2, dash: planned || did ? [] : [3, 3])))
-                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(day == model.today ? Theme.fg : .clear, lineWidth: 2).padding(-2))
+                HStack(spacing: 1) {
+                    if did { Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy)) }
+                    Text(names[i]).font(.caption2.weight(.bold))
+                }
+                .frame(maxWidth: .infinity, minHeight: 28)
+                .foregroundStyle(did ? Theme.surface : Theme.muted)
+                .background(did ? Theme.keep : .clear, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(did ? Theme.keep : Theme.lineStrong, style: StrokeStyle(lineWidth: 2, dash: planned || did ? [] : [3, 3])))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(day == model.today ? Theme.fg : .clear, lineWidth: 2).padding(-2))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(fullNames[i]), \(did ? "trained" : planned ? "planned" : "rest")\(day == model.today ? ", today" : "")")
             }
             Text("\(done) of \(model.dog?.days.count ?? 7) days").font(.footnote).monospacedDigit().foregroundStyle(Theme.muted).fixedSize()
         }
@@ -210,12 +216,12 @@ struct TodayView: View {
             HStack {
                 Eyebrow("Last session · \(s.title)")
                 Spacer()
-                Button("Dismiss") { model.st.last = nil }.font(.subheadline.weight(.bold)).foregroundStyle(Theme.toss)
+                LinkButton("Dismiss") { model.st.last = nil }.font(.subheadline.weight(.bold)).foregroundStyle(Theme.toss)
             }
             HStack(alignment: .top) {
                 fig(clock(s.secs), "Time")
                 fig("\(s.marks)", "Marks")
-                fig(s.rate.map(String.init) ?? "–", "Per minute", warn: slow)
+                fig(s.rate.map(String.init) ?? "–", "Rewards / min", warn: slow)
             }
             Text(notes.joined(separator: ". ") + ".").font(.subheadline).foregroundStyle(Theme.muted)
             if videoReady, let v = s.video {
@@ -235,13 +241,12 @@ struct TodayView: View {
 
 struct PassportView: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
     private let words = ["happy": "Happy", "unsure": "Unsure: repeat easier", "scared": "Scared: go much easier"]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HStack { Text("PASSPORT").font(.display(30)); Spacer(); Button("Done") { dismiss() }.buttonStyle(OutlineButtonStyle()) }
+                Text("PASSPORT").font(.display(30))
                 Text("Each new thing should be a good experience: keep your distance, pair it with food, and leave before your puppy worries. Tap an item to log how it went.")
                     .font(.subheadline).foregroundStyle(Theme.muted)
                 ForEach(Catalog.data.passport) { g in
@@ -250,7 +255,7 @@ struct PassportView: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
                         ForEach(g.items, id: \.self) { item in
                             let key = "\(g.id):\(item)", r = model.st.passport[key]?.r
-                            let color = r == "happy" ? Theme.keep : r == "unsure" ? Theme.warn : r == "scared" ? Theme.miss : Theme.line
+                            let color = r == "happy" ? Theme.keep : r == "unsure" ? Theme.warn : r == "scared" ? Theme.miss : Theme.lineStrong
                             Button { model.cyclePassport(key) } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item).font(.subheadline).foregroundStyle(Theme.fg).multilineTextAlignment(.leading)
@@ -268,6 +273,8 @@ struct PassportView: View {
             .padding(16)
         }
         .background(Theme.bg)
+        .sheetDone()
+        .presentationDetents([.medium, .large])
     }
 }
 

@@ -30,15 +30,19 @@ struct RootView: View {
         }
         .tint(Theme.accent)
         .overlay(alignment: .bottomTrailing) {
-            // The recall whistle is one press away on every screen.
-            MarkerButton(label: "Play the recall whistle", action: { _ in model.recall() }) {
+            // The recall whistle is one press away on every screen. A normal button here (fires on release, and a
+            // scroll that starts on it cancels it); only the marker pads on the training screen fire on touch-down.
+            Button { model.recall() } label: {
                 Text("RECALL")
                     .font(.display(20)).tracking(1)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 20).padding(.vertical, 14)
                     .background(Theme.toss, in: Capsule())
                     .shadow(color: .black.opacity(0.25), radius: 9, y: 6)
+                    .contentShape(Capsule())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Play the recall whistle")
             .padding(.trailing, 16).padding(.bottom, 64)
         }
         .appOverlays()

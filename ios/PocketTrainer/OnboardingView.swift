@@ -10,6 +10,7 @@ struct OnboardingView: View {
     @State private var birthDate = Date()
     @State private var hasBirth = false
     @State private var confirmDelete = false
+    @FocusState private var nameFocused: Bool
 
     private let ages: [(String, Int)] = [("Under 4 months", 10), ("4 to 6 months", 21), ("6 to 18 months", 52), ("1.5 to 7 years", 200), ("8 years or older", 450)]
     private let sizes: [(String, String)] = [("s", "Small (under 10 kg)"), ("m", "Medium (10-25 kg)"), ("l", "Large (25-45 kg)"), ("g", "Giant (over 45 kg)")]
@@ -30,12 +31,16 @@ struct OnboardingView: View {
                 HStack {
                     Eyebrow("\(q + 1) of \(count)")
                     Spacer()
-                    Button("Close") { dismiss() }.buttonStyle(OutlineButtonStyle())
+                    // The first dog has to be set up, so there is nothing to close back to.
+                    if !model.root.dogs.isEmpty {
+                        Button("Close") { dismiss() }.buttonStyle(OutlineButtonStyle())
+                    }
                 }
                 switch q {
                 case 0:
                     title("What's your dog's name?")
                     TextField("Milo", text: $draft.name).textFieldStyle(.roundedBorder).font(.title3).textInputAutocapitalization(.words).submitLabel(.next).onSubmit(next)
+                        .focused($nameFocused)
                 case 1:
                     title("How old is \(nm)?")
                     Flow { ForEach(ages.indices, id: \.self) { i in Chip(ages[i].0, on: approxAge == ages[i].1) { setAge(weeks: ages[i].1) } } }
@@ -101,6 +106,12 @@ struct OnboardingView: View {
         .interactiveDismissDisabled(model.root.dogs.isEmpty)
         .onAppear {
             if let b = draft.birth, let d = AppModel.date(b) { birthDate = d; hasBirth = true }
+        }
+        .task {
+            // A new dog starts with the keyboard up; wait for the sheet to finish sliding in first.
+            guard q == 0 && draft.name.isEmpty else { return }
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            nameFocused = true
         }
         .confirmationDialog("Remove \(nm) and all their progress? This can't be undone.", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { model.removeDog(draft.id); dismiss() }

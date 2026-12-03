@@ -8,12 +8,13 @@ struct StepAnimation: View {
     let skill: String
     let step: Int
     let dog: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var height: CGFloat = 360
 
     var body: some View {
-        StepAnimationWeb(skill: skill, step: step, dog: dog, height: $height)
+        StepAnimationWeb(skill: skill, step: step, dog: dog, reduceMotion: reduceMotion, height: $height)
             .frame(height: height)
-            .id("\(skill)-\(step)")
+            .id("\(skill)-\(step)-\(reduceMotion)")
     }
 }
 
@@ -21,6 +22,8 @@ private struct StepAnimationWeb: UIViewRepresentable {
     let skill: String
     let step: Int
     let dog: String
+    /// iOS Reduce Motion: anim.js shows one still frame (same path as prefers-reduced-motion) until Play is tapped.
+    let reduceMotion: Bool
     @Binding var height: CGFloat
 
     func makeCoordinator() -> Coordinator { Coordinator(height: $height) }
@@ -39,6 +42,7 @@ private struct StepAnimationWeb: UIViewRepresentable {
            var parts = URLComponents(url: file, resolvingAgainstBaseURL: false) {
             parts.queryItems = [URLQueryItem(name: "skill", value: skill), URLQueryItem(name: "step", value: String(step)), URLQueryItem(name: "dog", value: dog),
                                 URLQueryItem(name: "auto", value: UserDefaults.standard.bool(forKey: "listen") ? "1" : "0")]
+            if reduceMotion { parts.queryItems?.append(URLQueryItem(name: "motion", value: "reduce")) }
             if let url = parts.url { web.loadFileURL(url, allowingReadAccessTo: file.deletingLastPathComponent()) }
         }
         return web

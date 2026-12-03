@@ -16,8 +16,9 @@ enum Theme {
     static let surface = dyn(0xffffff, 0x1b221e)
     static let fg = dyn(0x17201b, 0xeef2ec)
     static let muted = dyn(0x59645d, 0x9aa69e)
-    static let line = dyn(0xd3d8cf, 0x2c3530)
-    static let accent = dyn(0xe0561a, 0xf06a2c)      // training-dummy orange: the Yes marker
+    static let line = dyn(0xd3d8cf, 0x2c3530)        // decorative card borders
+    static let lineStrong = dyn(0x9aa39c, 0x4f5b54)  // borders of controls you can tap (3:1 against the surface)
+    static let accent = dyn(0xc2410c, 0xf06a2c)      // training-dummy orange: the Yes marker (light shade passes 4.5:1 with white)
     static let accentInk = dyn(0xffffff, 0x120a05)
     static let toss = dyn(0x2463b8, 0x5b95e6)
     static let keep = dyn(0x3f6b52, 0x6fa784)
@@ -26,11 +27,16 @@ enum Theme {
 }
 
 extension Font {
-    /// Condensed heavy type for names and big numbers.
-    static func display(_ size: CGFloat) -> Font { .system(size: size, weight: .heavy).width(.condensed) }
+    /// Condensed heavy type for names and big numbers. Scales with Dynamic Type; the giant pad numerals grow less.
+    static func display(_ size: CGFloat) -> Font {
+        let style: UIFont.TextStyle = size >= 34 ? .largeTitle : size >= 26 ? .title1 : size >= 21 ? .title2 : .title3
+        let scaled = UIFontMetrics(forTextStyle: style).scaledValue(for: size)
+        return .system(size: size >= 40 ? min(scaled, size * 1.25) : scaled, weight: .heavy).width(.condensed)
+    }
 }
 
-/// Fires on touch-down, not release: release adds 100+ ms. Every finger counts, and VoiceOver's double-tap works too.
+/// Fires on touch-down, not release: release adds 100+ ms. A second finger landing within 80 ms is the same tap
+/// (a palm or a double contact), so it is ignored. VoiceOver's double-tap works too.
 struct TouchDownArea: UIViewRepresentable {
     let label: String
     let onDown: (TimeInterval) -> Void
@@ -52,8 +58,12 @@ struct TouchDownArea: UIViewRepresentable {
 
     final class TouchView: UIView {
         var onDown: ((TimeInterval) -> Void)?
+        private var lastDown: TimeInterval = -1
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-            for t in touches { onDown?(t.timestamp) }
+            for t in touches.sorted(by: { $0.timestamp < $1.timestamp }) where lastDown < 0 || t.timestamp - lastDown >= 0.08 {
+                lastDown = t.timestamp
+                onDown?(t.timestamp)
+            }
         }
         override func accessibilityActivate() -> Bool {
             onDown?(ProcessInfo.processInfo.systemUptime)
@@ -119,11 +129,13 @@ struct Eyebrow: View {
 /// Short status messages and the white flash for deaf dogs, shown over any screen.
 struct Overlays: ViewModifier {
     @EnvironmentObject var model: AppModel
+    /// The training screen puts toasts at the top so they never cover the marker row.
+    var toastAtTop = false
     @State private var flash = false
 
     func body(content: Content) -> some View {
         content
-            .overlay(alignment: .bottom) {
+            .overlay(alignment: toastAtTop ? Alignment.top : Alignment.bottom) {
                 if let t = model.toastText {
                     Text(t)
                         .font(.body.weight(.bold))
@@ -131,7 +143,8 @@ struct Overlays: ViewModifier {
                         .padding(.horizontal, 16).padding(.vertical, 10)
                         .foregroundStyle(Theme.bg)
                         .background(Theme.fg, in: RoundedRectangle(cornerRadius: 12))
-                        .padding(.horizontal, 24).padding(.bottom, 120)
+                        .padding(.horizontal, 24)
+                        .padding(toastAtTop ? Edge.Set.top : Edge.Set.bottom, toastAtTop ? 64 : 120)
                         .transition(.opacity)
                         .allowsHitTesting(false)
                 }
@@ -149,5 +162,5 @@ struct Overlays: ViewModifier {
 }
 
 extension View {
-    func appOverlays() -> some View { modifier(Overlays()) }
+    func appOverlays(toastAtTop: Bool = false) -> some View { modifier(Overlays(toastAtTop: toastAtTop)) }
 }

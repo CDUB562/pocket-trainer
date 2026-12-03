@@ -6,6 +6,7 @@ struct TrainingView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var recorder: Recorder
     @EnvironmentObject var gps: DistanceTracker
+    @State private var confirmEnd = false
 
     var body: some View {
         let s = model.blockSkill, mode = model.mode
@@ -18,20 +19,30 @@ struct TrainingView: View {
             if mode != "break" && (!s.steps.isEmpty || mode == "sound") { stepCard(s, mode) }
             chipsRow(s, mode)
             if s.whistle == true || AppModel.fieldTracks.contains(s.track) { whistleBar }
+            // The coach and its buttons sit just above the marker row, in the thumb zone; the pad gives up the room.
             switch mode {
-            case "outcome": outcomes(s)
+            case "outcome": coachCard; outcomes(s)
             case "sound": soundPanel
-            case "break": breakPanel
-            default: pad; markers(s)
+            case "break": breakPanel; coachCard
+            default: pad; coachCard; markers(s)
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(Theme.bg)
-        .appOverlays()
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .appOverlays(toastAtTop: true)
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true; model.audio.ensureRunning() }   // keep the screen on while training
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
-        .sheet(isPresented: $model.howtoOpen) { HowtoView().environmentObject(model) }
+        .sheet(isPresented: $model.howtoOpen) {
+            HowtoView().environmentObject(model)
+                .presentationDetents([.medium, .large])
+                .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+        }
+        .confirmationDialog("End this session?", isPresented: $confirmEnd, titleVisibility: .visible) {
+            Button("End session") { model.closeRun() }
+            Button("Keep training", role: .cancel) {}
+        }
         .alert("Camera is off for Pocket Trainer", isPresented: $model.cameraDenied) {
             Button("Open Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
             Button("Not now", role: .cancel) {}
@@ -46,15 +57,18 @@ struct TrainingView: View {
 
     private func header(_ s: Skill) -> some View {
         HStack(spacing: 10) {
-            Button { model.closeRun() } label: {
-                Image(systemName: "chevron.left").font(.title3.weight(.bold)).frame(width: 44, height: 44)
+            Button {
+                if (model.run?.marks ?? 0) > 0 { confirmEnd = true } else { model.closeRun() }
+            } label: {
+                Text("End").font(.body.weight(.bold)).padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
                     .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 2))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.lineStrong, lineWidth: 2))
             }
+            .buttonStyle(.plain)
             .foregroundStyle(Theme.fg).accessibilityLabel("End session")
             VStack(alignment: .leading, spacing: 0) {
                 Text(s.name.uppercased()).font(.display(24)).lineLimit(1).minimumScaleFactor(0.6)
-                Text(subtitle(s)).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
+                Text(subtitle(s)).font(.caption).foregroundStyle(Theme.muted).lineLimit(2)
             }
             Spacer(minLength: 0)
             TimelineView(.periodic(from: .now, by: 0.5)) { _ in
@@ -65,7 +79,7 @@ struct TrainingView: View {
                 VStack(alignment: .trailing, spacing: 0) {
                     Text(clock(secs)).font(.display(24)).monospacedDigit()
                         .foregroundStyle(secs >= 60 * (2 + 3 * (model.run?.blocks.count ?? 1)) ? Theme.warn : Theme.fg)
-                    Text(model.run?.start == nil ? "tap to start" : rate.map { "\($0) a minute" } ?? "\(marks) marks")
+                    Text(model.run?.start == nil ? "starts on first Yes" : rate.map { "\($0) a minute" } ?? "\(marks) marks")
                         .font(.caption).monospacedDigit().foregroundStyle(slow ? Theme.warn : Theme.muted)
                 }
             }
@@ -82,57 +96,57 @@ struct TrainingView: View {
         case "sound": return pre + "Step \(model.soundStep) of 10"
         case "break": return pre + "Break"
         case "free": return s.goal
-        default: return pre + Catalog.levels[model.level(b.id)]
+        default: return pre + Catalog.levelLine(model.level(b.id))
         }
     }
 
-    // MARK: Step card (the coach shares its space, so the pad never moves)
+    // MARK: Step card and coach
 
     private func stepCard(_ s: Skill, _ mode: String) -> some View {
-        ZStack(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 8) {
-                let prefix = mode == "outcome" ? "GOAL " : mode == "sound" ? "HOW " : "YES "
-                let color = mode == "outcome" ? Theme.keep : mode == "sound" ? Theme.toss : Theme.accent
-                (Text(prefix).font(.display(22)).foregroundColor(color)
-                 + Text(mode == "sound" ? "Play it, then hand a treat right away. Relaxed means still eating, ears soft." : model.markText).font(.title3.weight(.bold)))
-                    .fixedSize(horizontal: false, vertical: true)
-                if let b = model.block, mode != "sound" {
-                    if b.kind != "learn" && !s.dims.isEmpty {
-                        Text((b.kind == "proof" ? "Today's level: " : "At: ") + model.describe(s, b.lv)).font(.subheadline).foregroundStyle(Theme.muted)
-                    }
-                    HStack(spacing: 16) {
-                        if b.kind == "learn" {
-                            Button("‹ Easier") { model.setStep(model.prog(b.id).step - 1) }.disabled(model.prog(b.id).step == 0)
-                        }
-                        Button("How to set up") { model.howtoOpen = true }
-                        if b.kind == "learn" {
-                            Button("Harder ›") { model.setStep(model.prog(b.id).step + 1) }.disabled(model.prog(b.id).step == s.steps.count - 1)
-                        }
-                        if let r = model.run, r.i < r.blocks.count - 1 { Button("Next block ›") { model.nextBlock() } }
-                    }
-                    .font(.subheadline.weight(.bold)).tint(Theme.toss)
-                    if let range = model.holdRange { holdButton(range) }
+        VStack(alignment: .leading, spacing: 8) {
+            let prefix = mode == "outcome" ? "GOAL " : mode == "sound" ? "HOW " : "YES "
+            let color = mode == "outcome" ? Theme.keep : mode == "sound" ? Theme.toss : Theme.accent
+            (Text(prefix).font(.display(22)).foregroundColor(color)
+             + Text(mode == "sound" ? "Play it, then hand a treat right away. Relaxed means still eating, ears soft." : model.markText).font(.title3.weight(.bold)))
+                .fixedSize(horizontal: false, vertical: true)
+            if let b = model.block, mode != "sound" {
+                if b.kind != "learn" && !s.dims.isEmpty {
+                    Text((b.kind == "proof" ? "Today's level: " : "At: ") + model.describe(s, b.lv)).font(.subheadline).foregroundStyle(Theme.muted)
                 }
-            }
-            .padding(.vertical, 4)
-            .opacity(model.coach == nil ? 1 : 0)
-
-            if let c = model.coach {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(c.text).font(.body.weight(.bold)).fixedSize(horizontal: false, vertical: true)
-                    HStack {
-                        ForEach(c.actions) { a in
-                            Button(a.label) { model.coach = nil; a.run() }.buttonStyle(OutlineButtonStyle(solid: a.solid, color: Theme.bg))
-                        }
+                HStack(spacing: 16) {
+                    if b.kind == "learn" {
+                        Button("‹ Easier") { model.setStep(model.prog(b.id).step - 1) }.disabled(model.prog(b.id).step == 0)
                     }
+                    Button("How to set up") { model.howtoOpen = true }
+                    if b.kind == "learn" {
+                        Button("Harder ›") { model.setStep(model.prog(b.id).step + 1) }.disabled(model.prog(b.id).step == s.steps.count - 1)
+                    }
+                    if let r = model.run, r.i < r.blocks.count - 1 { Button("Next block ›") { model.nextBlock() } }
                 }
-                .foregroundStyle(Theme.bg)
-                .padding(14)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(Theme.fg, in: RoundedRectangle(cornerRadius: 16))
+                .font(.subheadline.weight(.bold)).tint(Theme.toss)
+                if let range = model.holdRange { holdButton(range) }
             }
         }
-        .frame(minHeight: 140, alignment: .topLeading)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    /// Round results and what to do next, right above the markers so its buttons are in thumb reach.
+    @ViewBuilder private var coachCard: some View {
+        if let c = model.coach {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(c.text).font(.body.weight(.bold)).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    ForEach(c.actions) { a in
+                        Button(a.label) { model.coach = nil; a.run() }.buttonStyle(OutlineButtonStyle(solid: a.solid, color: Theme.bg))
+                    }
+                }
+            }
+            .foregroundStyle(Theme.bg)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .background(Theme.fg, in: RoundedRectangle(cornerRadius: 16))
+        }
     }
 
     private func holdButton(_ range: ClosedRange<Int>) -> some View {
@@ -162,9 +176,12 @@ struct TrainingView: View {
                 let all: [Bool] = model.block.map { b in b.kind == "learn" ? model.prog(b.id).reps : b.reps } ?? []
                 let reps = Array(all.suffix(size))
                 HStack(spacing: 6) { ForEach(0..<size, id: \.self) { i in repDot(i < reps.count ? reps[i] : nil) } }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(reps.count) of \(size) tries, \(reps.filter { $0 }.count) right")
             }
             Spacer(minLength: 0)
-            if model.undoSnap != nil { chip("Undo", color: Theme.fg) { model.undo() } }
+            // In marker mode Undo sits in the marker row.
+            if mode != "marker" && model.undoSnap != nil { chip("Undo", color: Theme.fg) { model.undo() } }
             if mode == "outcome" && AppModel.fieldTracks.contains(s.track) || s.whistle == true {
                 chip(distanceLabel, color: Theme.fg) { gps.startOrReset() }
             }
@@ -181,7 +198,7 @@ struct TrainingView: View {
 
     private func repDot(_ ok: Bool?) -> some View {
         ZStack {
-            Circle().stroke(ok == true ? Theme.keep : ok == false ? Theme.miss : Theme.line, lineWidth: 2)
+            Circle().stroke(ok == true ? Theme.keep : ok == false ? Theme.miss : Theme.lineStrong, lineWidth: 2)
             if ok == true { Circle().fill(Theme.keep) }
             if ok == false { Capsule().fill(Theme.miss).frame(width: 12, height: 4) }
         }
@@ -195,10 +212,11 @@ struct TrainingView: View {
                 if dot { Circle().fill(Theme.miss).frame(width: 9, height: 9) }
                 Text(title).font(.subheadline.weight(.bold)).lineLimit(1)
             }
-            .padding(.horizontal, 10).frame(minHeight: 36)
+            .padding(.horizontal, 10).frame(minHeight: 44)
             .foregroundStyle(color)
             .background(Theme.surface, in: Capsule())
-            .overlay(Capsule().stroke(dot ? Theme.miss : color == Theme.fg ? Theme.line : color, lineWidth: 2))
+            .overlay(Capsule().stroke(dot ? Theme.miss : color == Theme.fg ? Theme.lineStrong : color, lineWidth: 2))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -211,8 +229,8 @@ struct TrainingView: View {
                 let ids = ["wsit", "wcome", "wturn"], names = ["Sit —", "Come ~~~", "Turn · ·"]
                 MarkerButton(label: names[i] + " whistle", action: { t in model.audio.play(named: ids[i]); model.feedback(); model.recorder.addMark("whistle", at: t) }) {
                     Text(names[i]).font(.subheadline.weight(.bold)).lineLimit(1).minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: 36).foregroundStyle(Theme.fg)
-                        .background(Theme.surface, in: Capsule()).overlay(Capsule().stroke(Theme.line, lineWidth: 2))
+                        .frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(Theme.fg)
+                        .background(Theme.surface, in: Capsule()).overlay(Capsule().stroke(Theme.lineStrong, lineWidth: 2))
                 }
             }
         }
@@ -224,7 +242,7 @@ struct TrainingView: View {
         MarkerButton(label: "Mark: Yes", action: { t in model.mark(.yes, at: t) }) {
             VStack(spacing: 4) {
                 Text("YES").font(.display(110)).minimumScaleFactor(0.5)
-                Text(model.run?.start == nil ? "Tap the moment it happens. Then treat." : "Tap, then treat.").font(.subheadline).opacity(0.85)
+                Text(model.run?.start == nil ? "Tap the moment it happens. Then treat." : "Tap, then treat.").font(.subheadline.weight(.semibold))
             }
             .foregroundStyle(Theme.accentInk)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -244,6 +262,7 @@ struct TrainingView: View {
 
     private func markers(_ s: Skill) -> some View {
         HStack(spacing: 8) {
+            undoButton
             marker(.miss, "Miss", "no sound", Theme.miss)
             marker(.toss, "Catch", "treat thrown", Theme.toss)
             // Keep going only shows where it's useful, so the row stays at three big targets.
@@ -252,6 +271,25 @@ struct TrainingView: View {
             }
             marker(.free, "Free", "release", Theme.fg)
         }
+    }
+
+    /// Takes back the last mark. A normal button (fires on release), so a stray touch near the markers is harmless.
+    private var undoButton: some View {
+        Button { model.undo() } label: {
+            VStack(spacing: 2) {
+                Image(systemName: "arrow.uturn.backward").font(.body.weight(.bold))
+                Text("Undo").font(.caption2.weight(.bold))
+            }
+            .frame(width: 52)
+            .frame(minHeight: 64)
+            .foregroundStyle(model.undoSnap != nil ? Theme.fg : Theme.muted)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.lineStrong, lineWidth: 2))
+            .contentShape(RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .disabled(model.undoSnap == nil)
+        .accessibilityLabel("Undo last mark")
     }
 
     private func marker(_ kind: MarkKind, _ title: String, _ sub: String, _ color: Color) -> some View {
@@ -299,6 +337,7 @@ struct TrainingView: View {
                 .background(Theme.accent, in: RoundedRectangle(cornerRadius: 24))
             }
             .frame(minHeight: 160)
+            coachCard
             HStack(spacing: 8) {
                 rating("relaxed", "Relaxed", "kept eating", Theme.keep, enabled: plays >= 5)
                 rating("noticed", "Noticed", "looked, recovered", Theme.toss, enabled: plays >= 5)
@@ -350,11 +389,7 @@ struct HowtoView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if let step = model.currentStep {
-                    HStack(alignment: .top) {
-                        Text("\(s.name): \(step.t)".uppercased()).font(.display(28))
-                        Spacer()
-                        Button("Done") { dismiss() }.buttonStyle(OutlineButtonStyle())
-                    }
+                    Text("\(s.name): \(step.t)".uppercased()).font(.display(28))
                     StepAnimation(skill: s.id, step: model.currentStepIndex, dog: model.dog?.name ?? "")
                     (Text((s.isOutcome ? "GOAL " : "YES ")).font(.display(22)).foregroundColor(s.isOutcome ? Theme.keep : Theme.accent) + Text(model.markText).font(.title3.weight(.bold)))
                     numbered(1, "Set up", step.setup)
@@ -374,6 +409,7 @@ struct HowtoView: View {
         .confirmationDialog("Start \(s.name) over from step 1?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Start over", role: .destructive) { model.resetSkill(s.id); dismiss() }
         }
+        .sheetDone()
     }
 }
 
@@ -392,7 +428,7 @@ struct SummaryView: View {
                 HStack(alignment: .top) {
                     fig(clock(f.secs), "Time")
                     fig("\(f.marks)", "Marks")
-                    fig(rate.map(String.init) ?? "–", "Per minute", warn: (rate ?? 99) < 8)
+                    fig(rate.map(String.init) ?? "–", "Rewards / min", warn: (rate ?? 99) < 8)
                 }
                 ForEach(f.rows.indices, id: \.self) { i in
                     let r = f.rows[i]
@@ -421,6 +457,7 @@ struct SummaryView: View {
             .padding(16)
         }
         .background(Theme.bg)
+        .presentationDetents([.medium, .large])
     }
 
     private func fig(_ value: String, _ label: String, warn: Bool = false) -> some View {
